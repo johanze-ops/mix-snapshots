@@ -2,9 +2,9 @@
     "package_name": "Mix Snapshots",
     "id": "com.ranrun.mix_snapshots",
     "title": "Mix Snapshots",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "manufacturer": "JOHANZE",
-    "description": "Save your whole mix (faders, pans, mutes, sends, plug-in settings and their automation) as snapshots, then recall or A/B them, all or in part, as one undo step.",
+    "description": "Save your whole mix (faders, pans, mutes, sends, plug-in settings, the Utility row and their automation) as snapshots, then recall or A/B them, all or in part, as one undo step.",
     "categories": [
         "Mixing & Mastering"
     ],
@@ -19,5 +19,6 @@
     "floating": true,
     "show_with_session": true,
     "width": 360,
-    "height": 560
+    "height": 560,
+    "screenshot": "screenshot.png"
 }

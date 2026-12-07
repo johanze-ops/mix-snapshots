@@ -2,8 +2,8 @@
 
 ![Mix Snapshots](images/banner.png)
 
-Save your whole mix as a snapshot (every fader, pan, mute, send and plug-in setting, with
-their automation), then recall it later or flip between two mixes. "My mix" against the
+Save your whole mix as a snapshot (every fader, pan, mute, send and plug-in setting, and
+the Utility row's trims, polarity and track delay, with their automation), then recall it later or flip between two mixes. "My mix" against the
 client's, a mix per cutdown, before and after a change: each recall is one undo step.
 
 Needs LUNA 3.1.2 or later, on macOS.
@@ -23,8 +23,8 @@ opens in a small window that floats over LUNA, so it stays visible on the Mixer 
 - **A/B:** click the **A** and **B** chips on two snapshots, then click A or B, press the
   **A** / **B** keys, or **Tab** (or ⇄) to flip. Flipping replaces its own previous step in the
   undo list instead of adding one each time, unless you've changed something in between.
-- **Choose what to recall** with the ticks: Levels, Pans, Mutes, Sends, Plug-ins, and
-  **+ their automation**. Ticked, the automation of what you recall comes back too, along
+- **Choose what to recall** with the ticks: Levels, Pans, Mutes, Sends, Plug-ins,
+  Utility, and **+ their automation**. Ticked, the automation of what you recall comes back too, along
   with the tracks' Read/Off modes. Unticked, your current automation is left as it is.
   Leave everything ticked to get the mix back exactly.
 - **↻** replaces a snapshot with the mix as it is now, **×** deletes it (both ask "Sure?"),
@@ -37,9 +37,11 @@ For every track, aux bus and the master:
 - fader, pan, mute, and each send's level and mute;
 - every parameter of every plug-in, including the channel strip and tape extensions, and
   whether each plug-in is in;
+- the Utility row: input trim (left/right or mono), polarity, the trim link, track delay,
+  sidechain input trim and mono;
 - the automation of all of those, and the track's automation mode.
 
-Not included: solo, send routing (which bus a send goes to), adding or removing plug-ins, and
+Not included: solo, send routing (which bus a send goes to), the sidechain input's source, adding or removing plug-ins, and
 clip gain. If a track was deleted or a plug-in swapped since the snapshot was saved, recall
 says so and does the rest.
 
@@ -61,6 +63,7 @@ npm test            # runs against the SDK's mock engine, no LUNA needed
 npx ua-builder serve
 npx ua-builder install
 node tests/live/desk.mjs   # against a running LUNA, in a session called snaptest only
+node tests/live/utility-state.mjs [--fix]   # Utility rows off their defaults in snaptest
 ```
 
 `logic.js` captures, compares and recalls mixes (no DOM, tested); `main.js` is the window.

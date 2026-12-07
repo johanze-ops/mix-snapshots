@@ -4,6 +4,8 @@
 // A snapshot holds, for every channel (tracks, aux buses, the master; not the cue buses):
 //   - the value of every fader, mute, pan, send level and send mute, every plug-in parameter,
 //     and whether each plug-in is in;
+//   - the Utility row of the strip: input trims, polarity, the trim link, track delay and
+//     mono (not the sidechain input, which is routing);
 //   - the automation lane of each of those controls, when it has points;
 //   - the track's automation mode.
 // A recall compares the snapshot with a fresh capture and writes only what differs, all in one
@@ -15,7 +17,23 @@
 // half-written snapshot never lists. A field is kept small this way (LUNA refused a 255 KB one).
 
 const CONTEXT = 'com.ranrun.mix_snapshots';
-const CATEGORIES = ['levels', 'pans', 'mutes', 'sends', 'plugins'];
+const CATEGORIES = ['levels', 'pans', 'mutes', 'sends', 'plugins', 'utility'];
+
+/**
+ * The strip controls (`<channel>/controls/<type>`) LUNA's Utility row shows. The trim link
+ * comes first: with it on, a write to one side's trim or polarity moves the other too, so a
+ * recall sets the link before the rest. LUNA takes a moment to act on a new link setting: a trim
+ * written within 50 ms of turning the link off was still copied to the other side, from 100 ms
+ * on it wasn't, inside a batch transaction or not (measured 2026-12-08, LUNA 3.1.2). So a recall
+ * that changes a link waits LINK_SETTLE_MS before the rest.
+ */
+const UTILITY = [
+  'input_trim_link',
+  'input_trim_left', 'input_trim_right', 'input_trim_mono',
+  'input_trim_invert_left', 'input_trim_invert_right', 'input_trim_invert_mono',
+  'sidechain_input_trim', 'latency_offset', 'mix_to_mono',
+];
+const LINK_SETTLE_MS = 400;
 
 /** Which recall tick a control belongs to. */
 function categoryOf(key) {
@@ -23,6 +41,7 @@ function categoryOf(key) {
   if (key === 'mute') return 'mutes';
   if (key.startsWith('pan.')) return 'pans';
   if (key.startsWith('send.')) return 'sends';
+  if (key.startsWith('util.')) return 'utility';
   return 'plugins';
 }
 
@@ -58,6 +77,7 @@ const fieldFor = (channelId) => `ch.${String(channelId).replace(/\//g, '_')}`;
 const MixLogic = {
   CONTEXT,
   CATEGORIES,
+  UTILITY,
   categoryOf,
   sameLane,
 
@@ -94,6 +114,11 @@ const MixLogic = {
         if (o.mute) list.push({ key: `send.${o.id}.mute`, control: o.mute });
       }
     } catch { /* no sends */ }
+    try {
+      await ch.controls.load();
+      const byType = new Map(ch.controls.items.map((c) => [c.controlType?.value, c]));
+      for (const type of UTILITY) if (byType.has(type)) list.push({ key: `util.${type}`, control: byType.get(type) });
+    } catch { /* no strip controls */ }
     try {
       await ch.effects.load();
       for (const e of ch.effects.items) {
@@ -247,11 +272,16 @@ const MixLogic = {
         for (let i = 0; i < (l.points?.length ?? 0); i += 2) points.push({ tick: l.points[i], value: l.points[i + 1] });
         for (let i = 0; i < points.length; i += 250) await ctl.automation.insert(points.slice(i, i + 250));
       }
-      await pool(plan.writes, 16, async (w) => {
+      const write = async (w) => {
         const x = entry(w.ch, w.key);
         if (x?.effect) await x.effect.setIn(!!w.value);
         else if (x?.control) await x.control.normalized.set(w.value);
-      });
+      };
+      // Trim links before everything else (see UTILITY).
+      const links = plan.writes.filter((w) => w.key === 'util.input_trim_link');
+      for (const w of links) await write(w);
+      if (links.length) await new Promise((r) => setTimeout(r, LINK_SETTLE_MS));
+      await pool(plan.writes.filter((w) => !links.includes(w)), 16, write);
       for (const m of plan.modes) {
         const ch = handles.get(m.ch)?.ch;
         if (typeof ch?.setAutomationMode === 'function') await ch.setAutomationMode(m.mode);

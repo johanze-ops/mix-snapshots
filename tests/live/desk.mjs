@@ -6,7 +6,7 @@ globalThis.Luna = Luna;
 await import('../../logic.js');
 const M = globalThis.MixLogic;
 const want = process.argv.includes('--session') ? process.argv[process.argv.indexOf('--session') + 1] : 'snaptest';
-const ALL = { levels: true, pans: true, mutes: true, sends: true, plugins: true, automation: true };
+const ALL = { levels: true, pans: true, mutes: true, sends: true, plugins: true, utility: true, automation: true };
 const luna = await Luna.connect(); const s = await luna.session();
 if (s.name.value !== want) { console.log(`session is “${s.name.value}”, not “${want}”: stopping`); process.exit(1); }
 const undoId = M.undoReader(luna, s);
@@ -15,6 +15,9 @@ await luna.errors.watch().ready;
 const notices0 = luna.errors.sorted.length; // LUNA's own error notices: none may appear
 const selTracks = async () => (await luna.raw.get(`${s.path}/contexts/main`, { propfilter: ['selection_tracks'] })).properties.selection_tracks.value ?? [];
 
+// nothing selected while the test makes its own edits: LUNA's selection grouping would copy
+// them onto every other selected track (an earlier run left 086 + SD3 selected: 2026-12-08)
+await s.context.select({ trackUids: [], playlistUids: [] }); await pause(200);
 let t = Date.now();
 const { data: mine, handles } = await M.capture(s, { name: 'My mix' });
 const nCtl = Object.values(mine.channels).reduce((n, c) => n + Object.keys(c.c).length, 0);
@@ -35,6 +38,16 @@ await ctl(C, 'fx.console.@in').effect.setIn(false);
 await ctl(B, 'gain').control.automation.clear(0, Luna.WHOLE_NOTE * 1000);
 await ctl(B, 'gain').control.automation.insert([{ tick: 0, value: -30 }]);
 await B.ch.setAutomationMode('off');
+// the Utility row on 086 and 089: trim link, a trim, polarity, track delay (whichever it has)
+const utilKeys = (h) => [...h.entries.keys()].filter((k) => k.startsWith('util.'));
+console.log('utility row on 086:', utilKeys(A).map((k) => `${k}=${ctl(A, k).control.real.value}`).join(', ') || 'none');
+for (const h of [A, B]) {
+  const flip = async (k) => { const c = ctl(h, k)?.control; if (c) await c.normalized.set(c.normalized.value > 0.5 ? 0 : 1); };
+  await flip('util.input_trim_link');
+  for (const k of ['util.input_trim_left', 'util.input_trim_mono']) if (ctl(h, k)) await ctl(h, k).control.real.set(-4.5);
+  for (const k of ['util.input_trim_invert_left', 'util.input_trim_invert_mono']) await flip(k);
+  if (ctl(h, 'util.latency_offset')) await ctl(h, 'util.latency_offset').control.normalized.set(0.05);
+}
 await pause(400);
 const { data: client } = await M.capture(s, { name: 'Client' });
 const before = M.plan(mine, client, ALL);
@@ -65,6 +78,22 @@ if (M.size(back)) console.log(back.writes.map((w) => w.key), back.lanes.map((l) 
 await M.recall(s, mine, ALL, { name: 'Desk test: restore' });
 await pause(500);
 console.log('restored the starting mix:', M.size(M.plan(mine, (await M.capture(s)).data, ALL)) === 0);
+
+// unlinked trims: a snapshot with the link off and the sides apart, recalled while the link is on
+await s.context.select({ trackUids: [], playlistUids: [] }); await pause(200);
+const u = (k) => ctl(A, k).control;
+await u('util.input_trim_link').normalized.set(0); await pause(300);
+await u('util.input_trim_left').real.set(-6); await u('util.input_trim_right').real.set(2); await pause(400);
+const { data: apart } = await M.capture(s, { name: 'Apart' });
+await u('util.input_trim_link').normalized.set(1); await pause(300);
+await u('util.input_trim_left').real.set(0); await pause(400);
+console.log(`link on, then left 0: left ${u('util.input_trim_left').real.value}, right ${u('util.input_trim_right').real.value}`);
+await M.recall(s, apart, { utility: true }, { name: 'Recall “Apart”' }); await pause(600);
+const a2 = (await M.capture(s)).data.channels[A.ch.id].c;
+console.log(`unlinked recall: link ${a2['util.input_trim_link']}, left ${u('util.input_trim_left').real.value} (want -6), right ${u('util.input_trim_right').real.value} (want 2); left over ${M.size(M.plan(apart, (await M.capture(s)).data, ALL))}`);
+await M.recall(s, mine, ALL, { name: 'Desk test: restore' }); await pause(500);
+await s.context.select({ trackUids: [], playlistUids: [] });
+console.log('restored the starting mix again:', M.size(M.plan(mine, (await M.capture(s)).data, ALL)) === 0);
 await pause(300);
 const notices = luna.errors.sorted.slice(notices0);
 console.log('LUNA raised no errors:', notices.length ? `NO: ${notices.map((e) => e.title.value).join(', ')}` : true);

@@ -6,7 +6,7 @@ globalThis.Luna = Luna; // logic.js is a classic script that reads the Luna glob
 await import('../logic.js');
 const M = globalThis.MixLogic;
 
-const ALL = { levels: true, pans: true, mutes: true, sends: true, plugins: true, automation: true };
+const ALL = { levels: true, pans: true, mutes: true, sends: true, plugins: true, utility: true, automation: true };
 
 async function connected() {
   const engine = new Luna.MockEngine();
@@ -173,6 +173,73 @@ describe('capture and recall', () => {
     await engine.settled();
     expect(bass.mute.on).toBe(false);
     expect(bass.gain.real.value).toBeCloseTo(-9);
+  });
+});
+
+describe('utility row', () => {
+  // The mock strip has only `solo` under <channel>/controls; LUNA also has the Utility row's
+  // controls there (SDK EVIDENCE fact 26, CONTROL_TYPES). Add them as LUNA lays them out.
+  async function withUtility() {
+    const c = await connected();
+    for (const t of c.session.visibleTracks) {
+      const base = `${t.path}/controls`;
+      c.engine.addControl(`${base}/input_trim_link`, 'input_trim_link', { discrete: true, value: 0, real: false, str: 'false', automatable: false });
+      for (const side of ['left', 'right']) {
+        c.engine.addControl(`${base}/input_trim_${side}`, `input_trim_${side}`, { discrete: false, value: 0, real: 0, str: '0.0', automatable: true, normalized: 0.5 });
+        c.engine.addControl(`${base}/input_trim_invert_${side}`, `input_trim_invert_${side}`, { discrete: true, value: 0, real: false, str: 'false', automatable: true });
+      }
+      c.engine.addControl(`${base}/latency_offset`, 'latency_offset', { discrete: false, value: 0, real: 0, str: '0', automatable: false, normalized: 0.5 });
+    }
+    await c.engine.settled();
+    return c;
+  }
+  const util = (t, type) => t.controls.get(type);
+
+  it('captures trims, polarity, link and track delay, and not solo', async () => {
+    const { session } = await withUtility();
+    const { data } = await M.capture(session);
+    const vocal = Object.values(data.channels).find((c) => c.name === 'Vocal');
+    expect(Object.keys(vocal.c).filter((k) => k.startsWith('util.')).sort()).toEqual([
+      'util.input_trim_invert_left', 'util.input_trim_invert_right', 'util.input_trim_left',
+      'util.input_trim_link', 'util.input_trim_right', 'util.latency_offset',
+    ]);
+    expect(Object.keys(vocal.c).some((k) => k.includes('solo'))).toBe(false);
+  });
+
+  it('recalls them in one undo step, the trim link first', async () => {
+    const { engine, session } = await withUtility();
+    const bass = track(session, 'Bass');
+    const { data: saved } = await M.capture(session);
+
+    await util(bass, 'input_trim_link').normalized.set(1);
+    await util(bass, 'input_trim_left').normalized.set(0.8);
+    await util(bass, 'input_trim_invert_right').normalized.set(1);
+    await util(bass, 'latency_offset').normalized.set(0.7);
+    await engine.settled();
+
+    engine.transactions.length = 0;
+    const plan = await M.recall(session, saved, { utility: true });
+    await engine.settled();
+    expect(plan.writes.map((w) => w.key)[0]).toBe('util.input_trim_link');
+    expect(plan.writes).toHaveLength(4);
+    expect(engine.transactions).toEqual(['begin', 'commit']);
+    expect(util(bass, 'input_trim_link').normalized.value).toBe(0);
+    expect(util(bass, 'input_trim_left').normalized.value).toBeCloseTo(0.5);
+    expect(util(bass, 'input_trim_invert_right').normalized.value).toBe(0);
+    expect(util(bass, 'latency_offset').normalized.value).toBeCloseTo(0.5);
+  });
+
+  it('leaves the utility row alone when it is not ticked, and old snapshots without it', async () => {
+    const { engine, session } = await withUtility();
+    const bass = track(session, 'Bass');
+    const { data: saved } = await M.capture(session);
+    const old = structuredClone(saved);
+    for (const c of Object.values(old.channels)) for (const k of Object.keys(c.c)) if (k.startsWith('util.')) delete c.c[k];
+
+    await util(bass, 'input_trim_invert_left').normalized.set(1);
+    await engine.settled();
+    expect(M.plan(saved, (await M.capture(session)).data, { ...ALL, utility: false }).writes).toEqual([]);
+    expect(M.plan(old, (await M.capture(session)).data, ALL).writes).toEqual([]);
   });
 });
 

@@ -2,7 +2,7 @@
 // recalls and A/B-flips them through MixLogic. The recall ticks are kept for all sessions in
 // this page's localStorage; the A/B assignment is kept in the session (session storage).
 
-const BUILD = 'b4';
+const BUILD = '0.1.3';
 const $ = (id) => document.getElementById(id);
 const SCOPE_KEY = `${MixLogic.CONTEXT}.scope`;
 const UI_RECORD = 'ui';
@@ -214,7 +214,7 @@ function render() {
   if (!session) {
     root.innerHTML = '<div class="empty">Open a session in LUNA.</div>';
   } else if (!snaps.length) {
-    root.innerHTML = '<div class="empty">No snapshots in this session yet. Save one: every fader, pan, mute, send and plug-in setting, with their automation.</div>';
+    root.innerHTML = '<div class="empty">No snapshots in this session yet. Save one: every fader, pan, mute, send, plug-in and Utility setting, with their automation.</div>';
   }
   for (const s of [...snaps].reverse()) {
     const row = document.createElement('div');
